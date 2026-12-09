@@ -1,0 +1,56 @@
+name: vendor binaries
+
+on:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build cross-platform Go binaries
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin-artifacts" "$RUNNER_TEMP/unified/bin/hello-manifest"
+          for target in darwin/arm64 linux/amd64 linux/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
+              -o "$RUNNER_TEMP/bin-artifacts/${goos}-${goarch}" ./cmd/hello
+            cp "$RUNNER_TEMP/bin-artifacts/${goos}-${goarch}" \
+              "$RUNNER_TEMP/unified/bin/hello-manifest/${goos}-${goarch}"
+          done
+          cat > "$RUNNER_TEMP/unified/vendor-binaries.json" <<'JSON'
+          {
+            "binaries": {
+              "hello-manifest": {
+                "platforms": {
+                  "darwin/arm64": { "file": "bin/hello-manifest/darwin-arm64" },
+                  "linux/amd64": { "file": "bin/hello-manifest/linux-amd64" },
+                  "linux/arm64": { "file": "bin/hello-manifest/linux-arm64" }
+                }
+              }
+            }
+          }
+          JSON
+      - name: Upload dedicated vendor-bin-hello artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendor-bin-hello
+          path: ${{ runner.temp }}/bin-artifacts/*
+          retention-days: 30
+          if-no-files-found: error
+      - name: Upload unified vendor artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendor
+          path: ${{ runner.temp }}/unified
+          retention-days: 30
+          if-no-files-found: error
